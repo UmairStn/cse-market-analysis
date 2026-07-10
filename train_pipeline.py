@@ -1,3 +1,7 @@
+# ==========================================
+# DEPENDENCIES & INITIALIZATION
+# ==========================================
+
 import pandas as pd
 import numpy as np
 import xgboost as xgb
@@ -21,6 +25,14 @@ test_dfs = []
 
 print("Step 1: Processing files with relative scaling and chronological splitting...")
 
+
+
+# ==========================================
+# DATA ENGINEERING & SPLITTING
+# ==========================================
+
+print("Step 1: Processing files with relative scaling and chronological splitting...")
+
 for file in csv_files:
     try:
         df_temp = pd.read_csv(file)
@@ -35,16 +47,9 @@ for file in csv_files:
         # VOLUME TRANSFORM: Logarithmic scaling
         df_temp['Log_Volume'] = np.log1p(df_temp['Volume'])
         
-        # INDICATOR STANDARD SCALE: Scale your RSI columns from 0-100 down to 0.0-1.0 
-        # This matches the mathematical bounds of your price ratios perfectly
-        df_temp['RSI_14'] = df_temp['RSI_14'] / 100.0
-        df_temp['RSI_7'] = df_temp['RSI_7'] / 100.0
-        
         # TARGET ENGINEERING: Next-day percentage return
         df_temp['Target_Return'] = df_temp['Close'].pct_change().shift(-1)
-        
-        # Clean up any NaN values created by shifting or historical lookback bounds safely
-        df_temp.dropna(subset=['Open_Pct', 'High_Pct', 'Low_Pct', 'Log_Volume', 'RSI_14', 'RSI_7', 'Target_Return'], inplace=True)
+        df_temp.dropna(inplace=True)
         
         # ISOLATED SPLIT: Prevents cross-asset timeline leakage
         split_row = int(len(df_temp) * 0.8)
@@ -64,10 +69,15 @@ feature_columns = ['Open_Pct', 'High_Pct', 'Low_Pct', 'Log_Volume', 'RSI_14', 'R
 X_train, y_train = master_train[feature_columns], master_train['Target_Return']
 X_test, y_test = master_test[feature_columns], master_test['Target_Return']
 
+
+# ==========================================
+# CXGBOOST TRAINING & EVALUATION
+# ==========================================
+
 print("\nStep 2: Commencing training with regularized XGBoost architecture...")
 model = xgb.XGBRegressor(
     n_estimators=150,
-    max_depth=5,            # Adjusted to 5 layers to control noise over-fitting slightly better
+    max_depth=6,
     learning_rate=0.03,
     subsample=0.8,
     colsample_bytree=0.8,
