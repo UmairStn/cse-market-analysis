@@ -134,8 +134,8 @@ Step 1: Processing files with relative scaling and chronological splitting...
 Step 2: Commencing training with regularized XGBoost architecture...
 
 =================== PIPELINE RESULTS ===================
-Mean Absolute Error (MAE): 0.01234 (Decimal Return)
-R-Squared (R2) Score:      0.8765
+Mean Absolute Error (MAE): 0.01304 (Decimal Return)
+R-Squared (R2) Score:      -0.0000
 =========================================================
 -> Master pipeline model saved as 'srilanka_stock_model.json'
 ```
