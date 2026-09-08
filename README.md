@@ -1,8 +1,10 @@
 # CSE Stock Modeling
 
-A clean, multi-asset data engineering pipeline designed to process historical equity data from the Colombo Stock Exchange (CSE) and model trajectory trends using XGBoost.
+A clean, multi-asset data engineering pipeline designed to process historical equity data from the Colombo Stock Exchange (CSE) and predict next-day market **direction** (UP or DOWN/FLAT) using an XGBoost **classifier**.
 
-Instead of training directly on raw nominal price scales, this architecture relies entirely on stationary relative price percentages and compressed log volume to capture underlying market momentum safely without scale bias or data leakage.
+Instead of training directly on raw nominal price scales, this architecture relies entirely on stationary relative price percentages, compressed log volume, and autoregressive return lags to capture underlying market momentum safely — without scale bias or data leakage.
+
+> **Note:** This project was migrated from an XGBoost *regressor* (predicting next-day % return) to an XGBoost *classifier* (predicting next-day direction). The old regressor scripts are preserved in [`archive/`](#-archive).
 
 ---
 
@@ -10,21 +12,20 @@ Instead of training directly on raw nominal price scales, this architecture reli
 
 ```
 main-script/
-├── train_pipeline.py       # Production training pipeline (concise)
-├── train_pipeline2.py      # Training pipeline with verbose comments
-├── train_pipeline copy.py  # Backup copy of the training pipeline
-├── test_pipeline.py        # Inference script — loads model & predicts next-day price
-├── srilanka_stock_model.json  # Trained XGBoost model weights
-├── *.csv                   # 9 historical stock CSV files (CSE data)
-├── .gitignore              # Ignores train_pipeline2.py
-└── README.md               # This file
+├── train_pipeline.py            # Production training pipeline (XGBoost classifier)
+├── test_pipeline.py             # Inference script — loads model & predicts next-day direction
+├── srilanka_stock_classifier.json  # Trained XGBoost classifier weights
+├── *.csv                        # 9 historical stock CSV files (CSE data)
+├── archive/                     # Superseded regressor pipeline versions (not in git)
+├── .gitignore
+└── README.md                    # This file
 ```
 
 | File | Purpose |
 |---|---|
-| `train_pipeline.py` | Main production training pipeline. Ingests all 9 CSV files, engineers relative-price features, splits chronologically (80/20), trains an XGBoost regressor, and saves the model. |
-| `train_pipeline2.py` | Identical logic to `train_pipeline.py` but with verbose inline explanations — useful for learning or teaching. |
-| `test_pipeline.py` | Live inference script. Loads the saved model, applies the same feature transformations to a single day's market snapshot, and forecasts the next closing price in LKR. |
+| `train_pipeline.py` | Main production training pipeline. Ingests all 9 CSV files, engineers relative-price features and return lags, splits chronologically (80/20) per stock, trains an XGBoost classifier, evaluates directional accuracy / ROC AUC, and saves the model. |
+| `test_pipeline.py` | Live inference script. Loads the saved classifier, applies the same feature transformations to a single day's market snapshot, and forecasts the next-day trend direction with a confidence score. |
+| `archive/` | Older pipeline iterations (regressor-based, verbose teaching version) kept for reference. Not tracked by git. |
 
 ---
 
@@ -34,12 +35,14 @@ To avoid scale distortion across different stock prices, the pipeline automatica
 
 | Transformation | Formula | Purpose |
 |---|---|---|
+| **Asset Identification** | `Asset_ID = ticker index (0–8)` | Lets the model learn per-stock behavioral patterns |
 | **Open Price Ratio** | `Open_Pct = Open / Close` | Strips rupee scale; values centered near 1.0 |
 | **High Price Ratio** | `High_Pct = High / Close` | Bounded feature for intraday range |
 | **Low Price Ratio** | `Low_Pct = Low / Close` | Bounded feature for intraday range |
 | **Volume Compression** | `Log_Volume = ln(Volume + 1)` | Tames extreme volume spikes |
 | **RSI Normalization** | `RSI = RSI / 100` | Scales 0–100 indicator to 0.0–1.0 |
-| **Target Return** | `Target_Return = (Closeⱼ / Closeⱼ₋₁) - 1` | Next-day percentage return |
+| **Autoregressive Lags** | `Return_LagN = Close.pct_change().shift(N)` | Past 1/2/3-day returns feed momentum into the model |
+| **Direction Target** | `Target_Direction = 1 if next-day return > 0 else 0` | Binary classification label (UP vs DOWN/FLAT) |
 
 ---
 
@@ -69,7 +72,7 @@ venv\Scripts\Activate
 ### 3. Install Dependencies
 
 ```bash
-pip install pandas numpy xgboost scikit-learn
+pip install pandas numpy xgboost scikit-learn matplotlib
 ```
 
 > Optionally, create a `requirements.txt` for reproducibility:
@@ -108,7 +111,7 @@ LIOC-N0000.CM.csv    NDB-N0000.CM.csv     SAMP-N0000.CM.csv
 
 ### Train the Model
 
-Run the main training pipeline to process all 9 stocks, train the XGBoost model, and save the weights:
+Run the main training pipeline to process all 9 stocks, train the XGBoost classifier, and save the weights:
 
 ```bash
 python train_pipeline.py
@@ -116,39 +119,42 @@ python train_pipeline.py
 
 **What happens step-by-step:**
 
-1. Each CSV is loaded, sorted by date, and feature-engineered (price ratios, log volume, RSI scaling).
-2. The next-day percentage return (`Target_Return`) is computed.
-3. Each stock is split chronologically: **80% training / 20% testing**.
+1. Each CSV is loaded, sorted by date, and feature-engineered (price ratios, log volume, RSI scaling, Asset ID, 3 return lags).
+2. The next-day **direction label** (`Target_Direction`: 1 = UP, 0 = DOWN/FLAT) is computed.
+3. Each stock is split chronologically: **80% training / 20% testing** (per stock, to prevent cross-asset timeline leakage).
 4. All training splits are concatenated into one master set; same for testing.
-5. An XGBoost regressor is trained on ~150 trees with regularization.
-6. The model is evaluated on the held-out 20% and prints **MAE** and **R²** scores.
-7. The trained model is saved to `srilanka_stock_model.json`.
+5. An XGBoost **classifier** is trained with regularization (shallow trees, subsampling) using log loss.
+6. The model is evaluated on the held-out 20% and prints **directional accuracy**, **MAE** (probability deviation), and **ROC AUC**, then displays the ROC curve plot.
+7. The trained model is saved to `srilanka_stock_classifier.json`.
 
 **Expected terminal output:**
 ```
-Step 1: Processing files with relative scaling and chronological splitting...
+Step 1: Processing files with binary direction targets and structural lags...
 -> Successfully processed: COMB-N0000.CM.csv
 -> Successfully processed: DFCC-N0000.CM.csv
 ... (all 9 files)
 
-Step 2: Commencing training with regularized XGBoost architecture...
+Step 2: Commencing training with regularized XGBoost Classifier...
 
 =================== PIPELINE RESULTS ===================
-Mean Absolute Error (MAE): 0.01304 (Decimal Return)
-R-Squared (R2) Score:      -0.0000
+Directional Accuracy (Hit Ratio): 58.30%
+Mean Absolute Error (MAE):        0.47459 (Probability Deviation)
+Receiver Operating Curve (AUC):   0.5863
 =========================================================
--> Master pipeline model saved as 'srilanka_stock_model.json'
+-> Master pipeline model saved as 'srilanka_stock_classifier.json'
+
+Step 3: Generating ROC Curve evaluation graph...
 ```
 
 ### Run Inference (Test)
 
-After training, predict the next day's closing price for any stock:
+After training, predict the next day's trend direction for any stock:
 
 ```bash
 python test_pipeline.py
 ```
 
-**Before running**, edit `test_pipeline.py` to set your test values:
+**Before running**, edit `test_pipeline.py` to set your test values (note the return lags — yesterday's and the prior two days' returns):
 
 ```python
 stock_name = "JKH-N0000.CM"          # Ticker to test
@@ -160,40 +166,36 @@ raw_test_data = {
     'Low': 189.30,
     'Volume': 1120400,
     'RSI_14': 64.20,
-    'RSI_7': 68.50
+    'RSI_7': 68.50,
+    'Return_Lag1': 0.0045,   # Yesterday's return (e.g., +0.45%)
+    'Return_Lag2': -0.0012,  # 2 days ago return (e.g., -0.12%)
+    'Return_Lag3': 0.0080    # 3 days ago return (e.g., +0.80%)
 }
 ```
 
 **Expected output:**
 ```
--> Master stock model loaded successfully.
+-> Master stock classifier loaded successfully.
 
 =================== LIVE TEST RUN: JKH-N0000.CM ===================
 Today's Closing Benchmark: 190.50 LKR
-Predicted Trend Direction: UP 🟩
-Expected Return Movement:  +0.85% (+1.62 LKR)
-Target Price Forecast:     192.12 LKR
+Predicted Trend Direction: DOWN/FLAT 🟥
+Model Signal Confidence:   59.34%
+Raw Probability Vector:    0.40659 (Upward Weight)
 ====================================================================
 ```
 
 ---
 
-## 🔄 Pipeline Variants
-
-| Script | When to use |
-|---|---|
-| `train_pipeline.py` | **Default** — clean, concise, production-ready training. |
-| `train_pipeline2.py` | **Learning / teaching** — same logic but every line is explained in plain English. |
-| `train_pipeline copy.py` | **Backup** — a snapshot of the pipeline; not used directly. |
-
----
-
 ## 🧪 Performance Metrics
 
-After training, the pipeline reports two key metrics:
+After training, the pipeline reports three key metrics:
 
-- **Mean Absolute Error (MAE)** — the average magnitude of error in decimal return space (e.g., `0.0123` ≈ 1.23% average error).
-- **R² (R-Squared)** — the proportion of return variance captured by the model (closer to 1.0 is better).
+- **Directional Accuracy (Hit Ratio)** — the percentage of test days where the predicted direction (UP vs DOWN/FLAT) matched reality. Anything above ~50% beats a coin flip.
+- **MAE (Probability Deviation)** — the average distance between the model's predicted UP-probability and the true 0/1 label.
+- **ROC AUC** — how well the model ranks UP days above DOWN days across all decision thresholds (0.50 = random, 1.00 = perfect).
+
+A ROC curve plot is also generated comparing the model against a random-guess baseline.
 
 ---
 
@@ -201,7 +203,18 @@ After training, the pipeline reports two key metrics:
 
 | File | Description |
 |---|---|
-| `srilanka_stock_model.json` | Serialized XGBoost model weights. Loaded by `test_pipeline.py` for inference. |
+| `srilanka_stock_classifier.json` | Serialized XGBoost classifier weights. Loaded by `test_pipeline.py` for inference. |
+
+---
+
+## 🗄️ Archive
+
+Older pipeline iterations are kept in `archive/` for reference (gitignored, local only):
+
+| File | What it was |
+|---|---|
+| `archive/train_pipeline2_regressor_verbose.py` | The original XGBoost **regressor** pipeline (predicted next-day % return) with verbose line-by-line teaching comments. |
+| `archive/train_pipeline3_regressor_experiment.py` | A regressor experiment (6 features, no lags). |
 
 ---
 
@@ -211,7 +224,7 @@ To reset the project (e.g., retrain from scratch):
 
 ```bash
 # Remove the trained model
-rm srilanka_stock_model.json
+rm srilanka_stock_classifier.json
 
 # (Optional) Remove the virtual environment
 rm -rf venv

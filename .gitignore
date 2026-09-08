@@ -1,3 +1,5 @@
-/train_pipeline2.py
-/train_pipeline3.py
-/train_pipeline4.py
+/archive/
+/.pi
+/venv/
+__pycache__/
+*.pyc
