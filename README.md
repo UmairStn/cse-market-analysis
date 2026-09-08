@@ -15,7 +15,7 @@ main-script/
 ├── train_pipeline.py            # Production training pipeline (XGBoost classifier)
 ├── test_pipeline.py             # Inference script — loads model & predicts next-day direction
 ├── srilanka_stock_classifier.json  # Trained XGBoost classifier weights
-├── *.csv                        # 9 historical stock CSV files (CSE data)
+├── data/                        # 9 historical stock CSV files (CSE data) — gitignored
 ├── archive/                     # Superseded regressor pipeline versions (not in git)
 ├── .gitignore
 └── README.md                    # This file
@@ -51,7 +51,7 @@ To avoid scale distortion across different stock prices, the pipeline automatica
 ### 1. Prerequisites
 
 - **Python 3.8+** installed on your system
-- **9 historical CSV files** from the Colombo Stock Exchange placed in the project root (see [Data Format](#-data-format) below)
+- **9 historical CSV files** from the Colombo Stock Exchange placed in the `data/` folder (see [Data Format](#-data-format) below). This folder is **gitignored** — after cloning the repo you must add the CSVs yourself.
 
 ### 2. Create a Virtual Environment (Recommended)
 
@@ -97,7 +97,7 @@ Each CSV file must contain the following columns (dates must be parseable by pan
 | `RSI_14` | 14-period RSI (0–100 scale) |
 | `RSI_7` | 7-period RSI (0–100 scale) |
 
-**Supported stock symbols** (place all in the project root):
+**Supported stock symbols** (place all in the `data/` folder):
 
 ```
 COMB-N0000.CM.csv    DFCC-N0000.CM.csv    DIAL-N0000.CM.csv

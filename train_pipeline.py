@@ -8,7 +8,10 @@ import xgboost as xgb
 from sklearn.metrics import accuracy_score, roc_curve, auc, mean_absolute_error
 import matplotlib.pyplot as plt
 
-# Explicit filenames verified from your project directory image
+# Market data lives in the data/ folder (gitignored, not in the repo)
+DATA_DIR = "data"
+
+# Explicit list of the 9 Colombo Stock Exchange CSV files
 csv_files = [
     "COMB-N0000.CM.csv",
     "DFCC-N0000.CM.csv",
@@ -36,7 +39,7 @@ print("Step 1: Processing files with binary direction targets and structural lag
 
 for file in csv_files:
     try:
-        df_temp = pd.read_csv(file)
+        df_temp = pd.read_csv(f"{DATA_DIR}/{file}")
         df_temp['Date'] = pd.to_datetime(df_temp['Date'])
         df_temp = df_temp.sort_values('Date').reset_index(drop=True)
         

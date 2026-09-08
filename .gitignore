@@ -1,5 +1,14 @@
+# Market data (kept local, not in repo)
+/data/
+
+# Local-only pipeline archives
 /archive/
-/.pi
+
+# Session/plan artifacts
+/.pi/
+/plan/
+
+# Python
 /venv/
 __pycache__/
 *.pyc
